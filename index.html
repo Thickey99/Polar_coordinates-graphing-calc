@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Polar Coordinates Graphing Calc</title>
+  <style>
+    body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial; margin: 0; padding: 16px; display: flex; height: 100vh; box-sizing: border-box; }
+    .container { display: flex; gap: 16px; width: 100%; }
+    .left { width: 36%; display: flex; flex-direction: column; gap: 8px; }
+    .right { flex: 1; display:flex; flex-direction:column; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 6px 8px; border: 1px solid #ddd; text-align: left; }
+    th { background:#f6f6f6 }
+    tr.selected { background: #eef7ff; }
+    .controls { display:flex; gap:8px; align-items:center; }
+    .plot-wrap { flex:1; min-height:200px; }
+    button { padding:8px 10px; cursor:pointer; }
+    input[type='number']{ width:100%; box-sizing:border-box; padding:6px }
+    .small { font-size: 0.9rem; color:#555 }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="left">
+      <h3>Polar Coordinates Graphing Calc</h3>
+      <div class="small">Enter θ in degrees and r (radius). Press Enter to move between cells.</div>
+      <table id="pointsTable">
+        <thead>
+          <tr><th>θ (deg)</th><th>r</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <div class="controls">
+        <button id="addBtn">Add Point</button>
+        <button id="delBtn">Delete Point</button>
+        <label style="margin-left:8px"><input id="spiralCheckbox" type="checkbox" checked> Connect Spiral</label>
+      </div>
+
+      <div class="small">Click a row to select it. Empty cells are ignored by the plot.</div>
+    </div>
+
+    <div class="right">
+      <div id="plotTitle"><h3 style="margin:0">Plot</h3></div>
+      <div id="plot" class="plot-wrap"></div>
+    </div>
+  </div>
+
+  <!-- Plotly CDN -->
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <script>
+    // Minimal polyfill for older browsers
+    function $(sel){return document.querySelector(sel)}
+    const tableBody = document.querySelector('#pointsTable tbody');
+    const addBtn = $('#addBtn');
+    const delBtn = $('#delBtn');
+    const spiralCheckbox = $('#spiralCheckbox');
+    let selectedRowIndex = null;
+
+    function makeRow(theta='', r=''){
+      const tr = document.createElement('tr');
+      const td1 = document.createElement('td');
+      const td2 = document.createElement('td');
+      const inp1 = document.createElement('input'); inp1.type='number'; inp1.step='any'; inp1.value = theta;
+      const inp2 = document.createElement('input'); inp2.type='number'; inp2.step='any'; inp2.value = r;
+      inp1.addEventListener('input', updatePlot);
+      inp2.addEventListener('input', updatePlot);
+      inp1.addEventListener('keydown', handleEnter);
+      inp2.addEventListener('keydown', handleEnter);
+
+      td1.appendChild(inp1); td2.appendChild(inp2);
+      tr.appendChild(td1); tr.appendChild(td2);
+
+      tr.addEventListener('click', ()=>{
+        setSelectedRow(Array.from(tableBody.children).indexOf(tr));
+      });
+      return tr;
+    }
+
+    function addPoint(theta='', r=''){
+      const row = makeRow(theta,r);
+      tableBody.appendChild(row);
+      setSelectedRow(tableBody.children.length-1);
+      focusCell(tableBody.children.length-1, 0);
+      updatePlot();
+    }
+
+    function deletePoint(){
+      if(selectedRowIndex==null) return;
+      const rows = tableBody.children;
+      if(rows[selectedRowIndex]) rows[selectedRowIndex].remove();
+      selectedRowIndex = null;
+      updatePlot();
+    }
+
+    function setSelectedRow(idx){
+      const rows = tableBody.children;
+      Array.from(rows).forEach(r=>r.classList.remove('selected'));
+      if(rows[idx]){
+        rows[idx].classList.add('selected');
+        selectedRowIndex = idx;
+      } else {
+        selectedRowIndex = null;
+      }
+    }
+
+    function focusCell(row, col){
+      const rows = tableBody.children;
+      const cell = rows[row].children[col];
+      const input = cell.querySelector('input');
+      if(input){ input.focus(); input.select(); }
+    }
+
+    function handleEnter(e){
+      if(e.key === 'Enter'){
+        const tr = e.target.closest('tr');
+        const rowIndex = Array.from(tableBody.children).indexOf(tr);
+        const cellIndex = Array.from(tr.children).indexOf(e.target.parentElement);
+        if(cellIndex === 0){
+          // move to r of same row
+          focusCell(rowIndex, 1);
+        } else {
+          // last column: move to next row (or add new)
+          if(rowIndex === tableBody.children.length - 1){
+            addPoint();
+          } else {
+            focusCell(rowIndex+1, 0);
+          }
+        }
+      }
+    }
+
+    function readPoints(){
+      const thetas = [], rs = [];
+      Array.from(tableBody.children).forEach(tr=>{
+        const inps = tr.querySelectorAll('input');
+        const t = inps[0].value;
+        const r = inps[1].value;
+        if(t!=='' && r!==''){
+          const tnum = Number(t);
+          const rnum = Number(r);
+          if(!Number.isNaN(tnum) && !Number.isNaN(rnum)){
+            thetas.push(tnum);
+            rs.push(rnum);
+          }
+        }
+      });
+      return {thetas, rs};
+    }
+
+    function updatePlot(){
+      const {thetas, rs} = readPoints();
+      const thetaRad = thetas.map(t=>t * Math.PI/180);
+
+      const data = [];
+      if(thetas.length>0){
+        // scatter
+        data.push({
+          type: 'scatterpolar',
+          r: rs,
+          theta: thetas,
+          mode: 'markers',
+          marker: { size: 8, color: 'cyan', line: {width:1, color:'#007'}}
+        });
+
+        if(spiralCheckbox.checked && thetas.length>1){
+          // line connecting points in angular order provided
+          data.push({
+            type: 'scatterpolar',
+            r: rs,
+            theta: thetas,
+            mode: 'lines',
+            line: { width: 2, color: 'orange' }
+          });
+        }
+      }
+
+      const layout = {
+        polar: { radialaxis: { visible: true, range: [0, Math.max( (rs.length?Math.max(...rs):1), 1) * 1.2 ] } },
+        showlegend: false,
+        margin: { t: 30, r: 10, l: 30, b: 30 }
+      };
+
+      Plotly.newPlot('plot', data, layout, {responsive:true});
+    }
+
+    // initial UI bindings
+    addBtn.addEventListener('click', ()=>addPoint());
+    delBtn.addEventListener('click', deletePoint);
+    spiralCheckbox.addEventListener('change', updatePlot);
+
+    // start with one empty row
+    addPoint();
+
+    // allow paste or dropping CSV-ish text into table to quickly populate (optional)
+    document.addEventListener('keydown', (e)=>{
+      if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='v'){
+        // let normal paste handle if focused in input; otherwise ignore
+      }
+    });
+
+    // Resize handler
+    window.addEventListener('resize', ()=>Plotly.Plots.resize(document.getElementById('plot')));
+  </script>
+</body>
+</html>
